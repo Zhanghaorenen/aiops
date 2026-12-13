@@ -23,10 +23,11 @@ export default defineConfig({
         changeOrigin: true,
       },
 
-      // 其他业务请求仍然转发给 Spring Boot
+      // 默认使用统一 FastAPI。迁移回滚时可显式指定独立业务服务。
       '/api': {
         target: process.env.AIOPS_PROXY_TARGET
-          || 'http://127.0.0.1:8080',
+          || process.env.AIOPS_AI_PROXY_TARGET
+          || 'http://127.0.0.1:8000',
         changeOrigin: true,
       },
     },

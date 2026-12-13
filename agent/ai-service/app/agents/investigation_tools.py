@@ -137,7 +137,10 @@ class InvestigationTools:
             self.jobs.update(r["id"] for r in jobs if type(r.get("id")) is int)
             return {"activeTasks": data, "registeredTasks": jobs}
         if tool=="runtime_contention":
-            report=await self.platform._get(f"/api/servers/{server}/training/runtime-contention",dict)
+            if hasattr(self.platform,"runtime_contention"):
+                report=await self.platform.runtime_contention(server)
+            else:
+                report=await self.platform._get(f"/api/servers/{server}/training/runtime-contention",dict)
             # Select authoritative summaries before applying the generic context budget.
             return {key:report[key] for key in (
                 "serverId","status","window","summary","activeTasks","pressureSignals",

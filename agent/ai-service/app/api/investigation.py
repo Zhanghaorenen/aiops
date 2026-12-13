@@ -53,6 +53,20 @@ async def investigate(
             # 对固定目标先核权；服务密钥不能代替用户的服务器访问权限。
             await platform.get_server(payload.server_id)
             settings.require_llm()
+            if hasattr(platform,"chat_workflow"):
+                if not payload.task_id or not payload.lease:
+                    raise HTTPException(400,"需要有效的调查任务租约")
+                from ..platform.db import engine,Repository
+                from ..platform.saver import Lease
+                from ..workers.investigation import execute
+                async with engine().connect() as c:
+                    row=await Repository(c).require("""SELECT r.lease_generation FROM ops_investigation_run r JOIN ops_incident i ON r.incident_id=i.id
+                    WHERE r.id=:r AND i.id=:i AND i.server_id=:s AND r.requested_by=:u AND r.lease_token=:t AND r.status='RUNNING'
+                    AND r.lease_until>UTC_TIMESTAMP(6)""",r=payload.task_id,i=payload.incident_id,s=payload.server_id,u=user['id'],t=payload.lease)
+                lease=Lease(user["id"],str(payload.task_id),payload.lease,row["lease_generation"])
+                client=request.app.state.llm_factory(settings.llm_model,settings.llm_base_url,settings.llm_api_key,settings.llm_timeout)
+                stack.push_async_callback(client.close)
+                return await asyncio.wait_for(execute(lease,platform,client,request.app.state.rag_resources,settings),settings.investigation_seconds+5)
             llm = request.app.state.llm_factory(
                 settings.llm_model,
                 settings.llm_base_url,
@@ -87,6 +101,8 @@ async def investigate(
             if current():
                 report['executionTrace'] = current().snapshot()
             return report
+        except HTTPException:
+            raise
         except httpx.HTTPStatusError as exc:
             raise HTTPException(
                 exc.response.status_code

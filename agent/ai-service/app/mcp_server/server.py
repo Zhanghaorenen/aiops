@@ -30,6 +30,9 @@ class ToolResult(BaseModel):
 
 
 def create(remote=False, platform_factory=PlatformClient):
+    if os.getenv("AIOPS_DATABASE_URL") and platform_factory is PlatformClient:
+        from ..platform.local import LocalPlatform
+        platform_factory=LocalPlatform
     options = {}
     if remote:
         issuer, resource, jwks = map(

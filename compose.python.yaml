@@ -1,0 +1,100 @@
+name: aiops-python
+x-backend: &backend
+  image: aiops-python:local
+  build:
+    context: .
+    dockerfile: deploy/python/Dockerfile
+  environment:
+    AIOPS_DATABASE_URL: mysql+asyncmy://aiops:${MYSQL_PASSWORD:?required}@mysql:3306/aiops
+    AIOPS_JWT_SECRET: ${AIOPS_JWT_SECRET:?required}
+    AIOPS_AI_SERVICE_KEY: ${AIOPS_AI_SERVICE_KEY:?required}
+    AIOPS_RAG_SERVICE_KEY: ${AIOPS_RAG_SERVICE_KEY:?required}
+    AIOPS_REDIS_HOST: redis
+    AIOPS_REDIS_PASSWORD: ${AIOPS_REDIS_PASSWORD:?required}
+    AIOPS_QDRANT_KEY: ${AIOPS_QDRANT_KEY:?required}
+    AIOPS_QDRANT_URL: http://qdrant:6333
+    AIOPS_RAG_STORAGE_DIR: /srv/knowledge
+    AIOPS_EMBEDDING_PATH: /srv/model
+    AIOPS_EMBEDDING_VERSION: ${AIOPS_EMBEDDING_VERSION:-}
+    AIOPS_LLM_BASE_URL: ${AIOPS_LLM_BASE_URL:-}
+    AIOPS_LLM_MODEL: ${AIOPS_LLM_MODEL:-}
+    AIOPS_LLM_API_KEY: ${AIOPS_LLM_API_KEY:-}
+    AIOPS_MULTI_AGENT_ENABLED: ${AIOPS_MULTI_AGENT_ENABLED:-true}
+    OTEL_ENABLED: ${OTEL_ENABLED:-false}
+    OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+    AIOPS_CHECKPOINT_RETENTION_DAYS: ${AIOPS_CHECKPOINT_RETENTION_DAYS:-0}
+  volumes:
+    - knowledge:/srv/knowledge
+    - ${AIOPS_EMBEDDING_DIR:-./data/embedding}:/srv/model:ro
+  depends_on:
+    mysql: {condition: service_healthy}
+    redis: {condition: service_healthy}
+    qdrant: {condition: service_started}
+x-worker: &worker
+  <<: *backend
+  restart: unless-stopped
+  depends_on:
+    backend-api: {condition: service_healthy}
+services:
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: aiops
+      MYSQL_USER: aiops
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?required}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?required}
+    volumes:
+      - mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 --silent"]
+      interval: 5s
+      retries: 30
+  redis:
+    extends: {file: compose.redis.yaml, service: redis}
+  qdrant:
+    image: qdrant/qdrant:v1.13.6
+    environment:
+      QDRANT__SERVICE__API_KEY: ${AIOPS_QDRANT_KEY:?required}
+    volumes:
+      - vectors:/qdrant/storage
+  backend-api:
+    <<: *backend
+    ports: ["127.0.0.1:8000:8000"]
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health',timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+  frontend:
+    build: {context: ., dockerfile: deploy/python/web.Dockerfile}
+    ports: ["127.0.0.1:5173:80"]
+    depends_on:
+      backend-api: {condition: service_healthy}
+  investigation-worker:
+    <<: *worker
+    command: ["python","-m","app.workers.runner","investigation"]
+  alert-worker:
+    <<: *worker
+    command: ["python","-m","app.workers.runner","alert"]
+  policy-worker:
+    <<: *worker
+    command: ["python","-m","app.workers.runner","policy"]
+  memory-worker:
+    <<: *worker
+    command: ["python","-m","app.workers.runner","memory"]
+  memory-index-worker:
+    <<: *worker
+    command: ["python","-m","app.workers.runner","memory-index"]
+  training-worker:
+    <<: *worker
+    command: ["python","-m","app.workers.runner","training"]
+  resource-worker:
+    <<: *worker
+    command: ["python","-m","app.workers.runner","resource"]
+  checkpoint-cleanup-worker:
+    <<: *worker
+    command: ["python","-m","app.workers.runner","checkpoint-cleanup"]
+volumes:
+  mysql:
+  vectors:
+  knowledge:

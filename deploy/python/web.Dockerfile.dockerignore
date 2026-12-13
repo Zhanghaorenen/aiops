@@ -1,0 +1,8 @@
+**
+!frontend/package*.json
+!frontend/index.html
+!frontend/tsconfig*.json
+!frontend/vite.config.ts
+!frontend/src/**
+!frontend/public/**
+!deploy/python/default.conf

@@ -40,10 +40,11 @@ class State(TypedDict):
     report: dict
     retry_plan: bool
     runtime: dict
+    run_id: str | None
 
 class IncidentGraph:
     def __init__(self, platform, llm, embedding, store, *, max_rounds=4, max_calls=12,
-                 seconds=150, progress=None, checkpointer=None, thread_id=None):
+                 seconds=150, progress=None, checkpointer=None, thread_id=None, embedded=False):
         self.checkpointer, self.thread_id = checkpointer, thread_id
         self.platform, self.llm = platform, llm
         self.retrieval = RetrievalService(platform, embedding, store)
@@ -58,14 +59,14 @@ class IncidentGraph:
                           ("execute_tools",self.collect),("evaluate_evidence",self.evaluate),("report",self.report)]:
             from ..telemetry import traced
             action = traced('incident.'+name)(node)
-            builder.add_node(name,self.durable_node(action) if checkpointer else action)
+            builder.add_node(name,self.durable_node(action) if checkpointer or embedded else action)
         builder.add_edge(START,"triage")
         builder.add_edge("triage","initial_evidence")
         builder.add_edge("initial_evidence","hypothesis")
         builder.add_edge("hypothesis","plan_probe")
         builder.add_conditional_edges("plan_probe",lambda s:"hypothesis" if s.get("retry_plan") else "execute_tools" if s["plan"] else "report")
         builder.add_edge("execute_tools","evaluate_evidence")
-        builder.add_conditional_edges("evaluate_evidence",lambda s:"hypothesis" if not self.stop else "report")
+        builder.add_conditional_edges("evaluate_evidence",lambda s:"hypothesis" if not s.get("runtime",{}).get("stop",getattr(self,"stop","")) else "report")
         builder.add_edge("report",END)
         self.graph=builder.compile(checkpointer=checkpointer)
 
@@ -75,6 +76,7 @@ class IncidentGraph:
     def durable_node(self, node):
         async def execute(state):
             from ..telemetry import current
+            self.run_id = state.get("run_id",getattr(self,"run_id",None))
             saved = state.get("runtime")
             if saved:
                 if current() and saved.get('timeline'):

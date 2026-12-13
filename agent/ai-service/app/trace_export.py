@@ -52,6 +52,12 @@ async def write_trace(scope, ctx):
             for s in timeline["spans"]
         ]
         async with asyncio.timeout(2):
+            if getattr(app.state,"database",None) is not None:
+                from .platform.traces import persist,Timeline
+                from .platform.security import transaction
+                async with transaction(auth[7:]) as db:
+                    await persist(db,Timeline.model_validate(timeline))
+                return
             client = PlatformClient(settings.backend_url, auth[7:], 1)
             try:
                 response = await client.client.post(

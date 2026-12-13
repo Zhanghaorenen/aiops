@@ -18,6 +18,9 @@ def create_app(settings: Settings | None = None, platform_factory=PlatformClient
             yield
         finally:
             try:
+                if getattr(app.state, "database", None) is not None:
+                    await app.state.platform_cache.close()
+                    await app.state.database.dispose()
                 await manager.close()
             finally:
                 if application.state.chat_limiter is not None:
@@ -30,9 +33,12 @@ def create_app(settings: Settings | None = None, platform_factory=PlatformClient
     application.state.llm_factory = llm_factory
     application.state.chat_limiter = None
     import os
+    if os.getenv("AIOPS_DATABASE_URL"):
+        from .platform import install
+        install(application)
     origin = os.getenv("AIOPS_WEB_ALLOWED_ORIGIN", "http://localhost:5173")
-    application.add_middleware(CORSMiddleware, allow_origins=[origin], allow_methods=["GET", "POST", "DELETE"],
-                               allow_headers=["Authorization", "Content-Type"], expose_headers=["Retry-After", "X-Trace-ID"])
+    application.add_middleware(CORSMiddleware, allow_origins=[origin], allow_methods=["GET", "POST", "DELETE", "PUT", "PATCH"],
+                               allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Trace-ID"], expose_headers=["Retry-After", "X-Trace-ID"])
     from .telemetry import TraceMiddleware
     application.add_middleware(TraceMiddleware)
     application.include_router(chat_router)

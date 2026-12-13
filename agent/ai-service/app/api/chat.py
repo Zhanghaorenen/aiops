@@ -100,6 +100,8 @@ async def chat(payload: ChatRequest, request: Request,
             async with session_turn(platform, payload) as turn:
                 if turn.replay is not None:
                     return ChatResponse(answer=turn.replay)
+                if hasattr(platform,"chat_workflow"):
+                    agent=platform.chat_workflow(agent,llm,turn,user,request.app.state.rag_resources,settings)
                 answer = await asyncio.wait_for(agent.answer(payload.question, turn.history), timeout=settings.chat_timeout)
                 await turn.complete(answer)
                 return ChatResponse(answer=answer)
@@ -189,6 +191,8 @@ async def chat_stream(payload: ChatRequest, request: Request,
                     else:
                         answer, sources, resource_results = '', [], []
                         execution = []
+                        if hasattr(platform,"chat_workflow"):
+                            agent=platform.chat_workflow(agent,llm,turn,stream_user,request.app.state.rag_resources,settings)
                         with anyio.fail_after(settings.chat_timeout):
                             async for event in agent.astream(payload.question, turn.history):
                                 if event.get('type') == 'token':
