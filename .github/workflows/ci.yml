@@ -19,16 +19,6 @@ jobs:
       - run: python scripts/check_repository.py
       - run: python scripts/run.py --help
       - run: python -m unittest discover -s scripts -p 'test_*.py' -v
-  java:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-          cache: maven
-      - run: mvn -B test
   python:
     runs-on: ubuntu-latest
     steps:
@@ -41,7 +31,8 @@ jobs:
             agent/requirements.txt
             agent/ai-service/requirements.txt
             agent/ai-service/requirements-engineering.txt
-      - run: python -m pip install -r agent/requirements.txt -r agent/ai-service/requirements.txt -r agent/ai-service/requirements-engineering.txt
+            agent/ai-service/requirements-platform.txt
+      - run: python -m pip install -r agent/requirements.txt -r agent/ai-service/requirements-platform.txt
       - name: Engineering protocol and retrieval tests
         run: python -m unittest discover -s tests/engineering -v
         env:
@@ -55,6 +46,11 @@ jobs:
         working-directory: agent
       - run: python -m unittest discover -s tests -v
         working-directory: agent/ai-service
+      - name: Isolated MySQL, Redis and Qdrant platform tests
+        run: |
+          docker pull redis:8.2-alpine
+          docker pull qdrant/qdrant:v1.13.6
+          python agent/ai-service/tests/platform_containers.py
   vue:
     runs-on: ubuntu-latest
     defaults:

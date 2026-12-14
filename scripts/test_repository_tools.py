@@ -53,3 +53,32 @@ class PublicLinkTests(unittest.TestCase):
 
     def test_tracked_link_target_is_accepted(self):
         self.assertFalse(self.check_link(True))
+
+
+class UnifiedBackendTests(unittest.TestCase):
+    def test_example_config_parses_and_backend_aliases_start_one_api(self):
+        import run
+        sample = load_env(run.ROOT / ".env.example")
+        self.assertIn("AIOPS_DATABASE_URL", sample)
+        for command in ("backend", "ai"):
+            with patch("run.load_env", return_value={"AIOPS_DATABASE_URL": "configured",
+                                                      "AIOPS_JWT_SECRET": "configured"}), \
+                 patch("run.sys.argv", ["run.py", command]), \
+                 patch("run.subprocess.call", return_value=0) as launch:
+                self.assertEqual(run.main(), 0)
+                self.assertEqual(launch.call_args.args[0][1:], [
+                    "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000"])
+                self.assertEqual(launch.call_args.kwargs["cwd"], run.ROOT / "agent/ai-service")
+
+    def test_worker_and_migration_commands(self):
+        import run
+        for args, expected in [
+            (["worker", "alert"], ["app.workers.runner", "alert"]),
+            (["migrate"], ["alembic", "upgrade", "head"]),
+            (["bootstrap", "example"], ["app.platform.security", "example"]),
+        ]:
+            with patch("run.load_env", return_value={"AIOPS_DATABASE_URL":"configured"}), \
+                 patch("run.sys.argv", ["run.py", *args]), \
+                 patch("run.subprocess.call", return_value=0) as launch:
+                self.assertEqual(run.main(), 0)
+                self.assertEqual(launch.call_args.args[0][1:], ["-m", *expected])

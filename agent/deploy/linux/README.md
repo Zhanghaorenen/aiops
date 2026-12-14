@@ -7,13 +7,13 @@
 ```bash
 cd /opt/aiops-agent
 ./.venv/bin/python sample_check.py
-./.venv/bin/python configure.py --backend-url http://192.0.2.20:8080
+./.venv/bin/python configure.py --backend-url http://192.0.2.20:8000
 # 根据提示输入平台 ADMIN 创建的一次性注册令牌，不把令牌放入命令行。
 systemctl --user status aiops-collector --no-pager
 journalctl --user -u aiops-collector -n 50 --no-pager
 ```
 
-Windows 上启动真实后端并使 `192.0.2.20:8080` 可达；防火墙入站规则只允许采集服务器的 Tailscale IP `192.0.2.10` 访问该端口。服务器测试 `curl --connect-timeout 5 http://192.0.2.20:8080/api/health`。不要将 MySQL 端口开放给采集端。Tailscale 为 HTTP 提供加密内网传输；跨公网改用 HTTPS。
+Windows 上启动真实后端并使 `192.0.2.20:8000` 可达；防火墙入站规则只允许采集服务器的 Tailscale IP `192.0.2.10` 访问该端口。服务器测试 `curl --connect-timeout 5 http://192.0.2.20:8000/api/health`。不要将 MySQL 端口开放给采集端。Tailscale 为 HTTP 提供加密内网传输；跨公网改用 HTTPS。
 
 采样默认每 15 秒，使用 `/api/agent/enroll` 首次注册，再通过独立 Credential 调用 `/api/agent/metrics` 和 `/api/agent/heartbeat`。`agent.env` 与 `state/agent.json` 权限为 600，后者含凭据，不应复制或提交。首次注册后可从 agent.env 移除已消费的 AIOPS_ENROLLMENT_TOKEN 行，保留其他配置。
 

@@ -1,4 +1,4 @@
-"""A bounded read-only Tool Calling loop; all observations come from Spring Boot."""
+"""A bounded read-only Tool Calling loop; observations come from the authorized platform."""
 
 from __future__ import annotations
 
@@ -137,7 +137,11 @@ async def main():
 
     settings = Settings.from_env()
     settings.require_llm()
-    platform = PlatformClient(settings.backend_url, os.environ["AIOPS_USER_JWT"])
+    factory = PlatformClient
+    if os.getenv("AIOPS_DATABASE_URL"):
+        from ..platform.local import LocalPlatform
+        factory = LocalPlatform
+    platform = factory(settings.backend_url, os.environ["AIOPS_USER_JWT"])
     llm = None
     try:
         await platform.get_current_user()

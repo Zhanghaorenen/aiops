@@ -21,7 +21,7 @@ npm test
 ```
 
 `typecheck` 检查 TypeScript 和 Vue 模板；`build` 先检查类型，再输出到 `dist/`。
-仓库根目录的 `start-local.ps1` 仍可同时启动 Java 后端和 Vue 前端，并自动选择空闲端口。
+仓库根目录的 `start-local.ps1` 仍可同时启动 FastAPI 后端和 Vue 前端，并自动选择空闲端口。
 
 ## 修改页面的位置
 
@@ -53,7 +53,7 @@ npm test
 
 ## 后端地址
 
-前端请求 `/api/*`，默认由 Vite 代理到 `http://localhost:8080`。
+前端请求 `/api/*`，默认由 Vite 代理到 `http://localhost:8000`。
 如果后端使用其他端口，可在启动前设置：
 
 ```powershell
@@ -71,15 +71,15 @@ Hash 路由如 `#/servers/1` 支持直接打开和刷新，也兼容之前的 `#
 
 ## AI 聊天联调
 
-中心服务器需单独启动 Spring Boot 和 FastAPI，随后在本目录启动前端。前端开发代理配置：
+中心服务器只需启动一个 FastAPI 后端，随后在本目录启动前端。前端开发代理配置：
 
 ```powershell
-$env:AIOPS_PROXY_TARGET = 'http://127.0.0.1:8080'
+$env:AIOPS_PROXY_TARGET = 'http://127.0.0.1:8000'
 $env:AIOPS_AI_PROXY_TARGET = 'http://127.0.0.1:8000'
 npm run dev
 ```
 
-`/api/chat` 和 `/api/ai/health` 优先转发给 FastAPI，其他 `/api` 请求仍转发给 Java。
+`/api/chat` 和 `/api/ai/health` 优先转发给 FastAPI，其他 `/api` 请求默认使用同一后端。
 生产环境需要配置相同的反向代理顺序。也可设置 `VITE_AI_BASE_URL` 为 AI 服务根地址，
 例如 `https://ai.example.com`，并在 AI 服务配置允许的 CORS 来源。
 该变量默认留空，表示同源；它独立于 `VITE_API_BASE_URL`，不会随业务地址改变。
@@ -114,17 +114,17 @@ npm run dev
 演示模式下点击“返回登录”会退出演示，之后可以正常注册。提交失败时保留具体错误提示和输入，允许重试。
 完整注册审计与真实链路证据见 `../docs/registration-audit-2026-10-30.md`。
 登录和注册请求不携带旧 JWT，返回 401 时不触发业务接口的登录失效处理；
-其余业务 API 的 JWT 校验保持生效。更新注册权限配置后需要重启 Spring Boot。
+其余业务 API 的 JWT 校验保持生效。更新注册权限配置后需要重启 FastAPI。
 
 ## 聊天源码阅读顺序
 
 1. `src/router/index.ts` 与 `src/App.vue`：`/ai` 路由和导航如何加载聊天组件，401 事件如何退出登录。
 2. `src/views/AiChatView.vue`：`input` 绑定输入框，`send()` 发送，`cancel()` 取消；`watch` 和 `nextTick` 在消息变化后滚动到底部。Enter 发送会避开中文输入法组合状态。
 3. `src/composables/useAiChat.ts`：`createChatRequest(question, messages)` 返回受限的 `{question, history}`；`useAiChat(access, transport)` 返回响应式消息、输入、错误及操作函数。默认 `transport` 是下一步的 `sendChat`，测试可替换成模拟函数。
-4. `src/api.ts`：`sendChat(request, signal)` 通过独立 `aiApi` 发送并返回 `{answer}`；两个 Axios 实例共用 JWT 拦截器。`errorMessage(error)` 将 Java 与 FastAPI 错误转成字符串。
+4. `src/api.ts`：`sendChat(request, signal)` 通过独立 `aiApi` 发送并返回 `{answer}`；两个 Axios 实例共用 JWT 拦截器。`errorMessage(error)` 将 FastAPI 错误转成字符串。
 5. `vite.config.ts`：请求如何按路径进入两个不同的后端；生产反向代理需要采用相同顺序。
 6. `tests/chat.test.mjs`：使用 Node 测试、Vue SSR 和模拟 Axios 验证状态与 HTML 转义；代理测试启动临时 HTTP 桩并实际检查转发路径，不使用真实用户凭证。
 
 `ref`/`computed` 管理 Vue 状态，组合函数负责可测试的状态逻辑；`AbortController` 与请求身份检查一起处理取消竞态。
-FastAPI 的 Pydantic 校验错误可通过 `detail` 数组返回；JWT 授权仍由 Spring Boot/FastAPI 校验。
+FastAPI 的 Pydantic 校验错误可通过 `detail` 数组返回；JWT 授权仍由 FastAPI 校验。
 此改动不涉及数据库迁移、Agent 采集或模型工具实现。真实 LLM 的回答和数据库权限需要由三服务联调验收。

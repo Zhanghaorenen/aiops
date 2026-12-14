@@ -32,7 +32,7 @@
 
 - `GET/POST /api/ai/sessions`，`PATCH/DELETE /api/ai/sessions/{id}`：本人的会话。
 - `GET /api/ai/sessions/{id}/messages?before={messageId}&limit=50`：按消息 ID 向前分页。
-- 原有 `/api/chat` 和 `/api/chat/stream` 可添加 `session_id`、UUID `request_id`。此时不能提交 `history`，历史由 Spring Boot 校验所有权后加载。无会话 ID 的旧调用保持兼容。
+- 原有 `/api/chat` 和 `/api/chat/stream` 可添加 `session_id`、UUID `request_id`。此时不能提交 `history`，历史由 FastAPI 校验所有权后加载。无会话 ID 的旧调用保持兼容。
 - `POST /api/ai/sessions/{id}/turns` / `POST /api/ai/sessions/{id}/turns/{requestId}/finish`：FastAPI 使用原用户 JWT 领取、完成生成租约。完成时必须携带服务端签发的 lease；相同会话并发返回 409，成功重复请求重放原回答。中断问题不作为成功上下文，失败回写不可达时由十分钟租约恢复。
 - `GET/POST /api/ai/memories`、`DELETE /api/ai/memories/{id}`；`GET/PUT /api/ai/memory/settings`。
 - `GET/POST /api/resources/subscriptions`、`DELETE /api/resources/subscriptions/{id}`；`GET /api/resources/notifications`、`POST /api/resources/notifications/{id}/read`。

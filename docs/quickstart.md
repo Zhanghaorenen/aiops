@@ -1,56 +1,38 @@
-# 从新环境运行
+# 启动统一 FastAPI 后端
 
-## 1. 准备依赖
+API、AI 对话与 SSE 共用 8000 端口，Vue 开发服务使用 5173。需要 Python 3.12、MySQL 8 和 Node.js 22.12+。后台任务由 Python Worker 处理。[完整部署和数据库交接](migration/python-deployment.md)包含 Compose 和旧库操作步骤。
 
-JDK 17+、Node.js 22.12+（建议与 CI 一致用 24）、Python 3.10+、MySQL 8。以下命令均从仓库根目录开始。
+## 1. 安装依赖
 
-```bash
-python -m venv .venv
-# Linux / macOS
-source .venv/bin/activate
-# Windows PowerShell 改用 .\.venv\Scripts\Activate.ps1
-python -m pip install -r agent/requirements.txt -r agent/ai-service/requirements.txt
-cd frontend
-npm ci
-cd ..
-```
-
-AI 依赖包含本地 Embedding 的运行库，首次安装可能较大。只看前端可以先跳过 Python 与数据库，在登录页进入标明的演示环境；示例模式不能创建真实训练任务。
-
-## 2. 数据库与本机配置
-
-在 MySQL 中创建 `aiops` 数据库，创建专用账号并授予该库的建表和读写权限；账号密码由你自行设置。不要复用生产数据库运行演示。
-
-复制根目录 `.env.example` 为 `.env`，至少填写 `AIOPS_DB_USERNAME`、`AIOPS_DB_PASSWORD`、`AIOPS_JWT_SECRET`、`AIOPS_ADMIN_USERNAME`、`AIOPS_ADMIN_PASSWORD`。生成签名密钥：
+在仓库根目录执行。Windows PowerShell 使用 `.\agent\.venv\Scripts\Activate.ps1` 激活虚拟环境。
 
 ```bash
-python -c "import base64,secrets; print(base64.b64encode(secrets.token_bytes(32)).decode())"
+python -m venv agent/.venv
+source agent/.venv/bin/activate
+python -m pip install -r agent/ai-service/requirements-platform.txt
+npm ci --prefix frontend
 ```
 
-把输出填入本机 `.env` 的 JWT 字段；不要发到 Issue。管理员密码长度为 12–72 字符。已有管理员不会因修改初始化配置而重置密码。
+## 2. 配置和数据库
 
-`scripts/run.py` 读取简单的 `KEY=value` 或带引号的值；不执行变量插值，不支持行尾注释。已有终端变量优先于 `.env`。直接使用 Maven 或 uvicorn 时不会自动读取根目录 `.env`，需要自行导出环境变量。
+将 [.env.example](../.env.example) 复制为根目录私有 .env，仅填写自己的环境配置。启动脚本不会执行或展开配置值，已导出的环境变量优先。AIOPS_DATABASE_URL 使用 mysql+asyncmy 连接串，密码须 URL 编码。AIOPS_JWT_SECRET 是至少 32 字节的随机密钥经标准 Base64 编码后的值。新环境可用 `python -c "import secrets,base64; print(base64.b64encode(secrets.token_bytes(32)).decode())"` 生成。升级时沿用原密钥。
 
-## 3. 三个终端分别启动
+先建立独立 MySQL 空库并授权。**仅新建空库或已交接的 Alembic 库**可运行 `python scripts/run.py migrate`。已有 Flyway 库必须先在备份副本按[旧库交接步骤](migration/python-deployment.md)校验、stamp 和导入检查点。配置 Redis 密码后可用 `docker compose --env-file .env -f compose.redis.yaml up -d` 启动 Redis。
 
-保持虚拟环境已激活，在仓库根目录分别执行：
+## 3. 在两个终端启动
 
 ```bash
 python scripts/run.py backend
-python scripts/run.py ai
 python scripts/run.py frontend
 ```
 
-默认 Java 8080、FastAPI 8000、Vue 5173。可检查 `/api/health` 与 `/api/ai/health`。FastAPI 无模型配置时仍能启动，但不能完成模型问答。服务在各自终端运行，Ctrl+C 停止；此脚本不启动服务器采集程序。
+检查 http://127.0.0.1:8000/api/health 与 http://localhost:5173 。旧命令 `ai` 是 `backend` 的别名，只需运行其中一个。Windows 可用根目录 start-local.ps1 启动 API 和前端。默认 API 仅监听本机，远端上报请通过受控内网地址或 HTTPS 反向代理。
 
-后端使用 `cluster,operations` 配置，Flyway 自动执行 V1–V14。已有数据库升级前先备份；不要修改已执行迁移。生产部署应配置 TLS、反向代理、持久密钥及受限网络。
+## 4. 初始化工作空间并启动后台任务
 
-## 4. 首次管理员引导
+首次创建环境时在页面注册，核实用户名后执行 `python scripts/run.py bootstrap USERNAME`。已有管理员的工作空间跳过此步。
 
-1. 先保持 `AIOPS_CLUSTER_BOOTSTRAP_ENABLED=false` 启动后端，由初始化配置创建账号。
-2. 正常登录，调用 `GET /api/auth/me` 核对管理员的真实用户 ID，不能假定一定是 1。
-3. 将 `.env` 中 `AIOPS_CLUSTER_BOOTSTRAP_USER_ID` 设为该 ID、`AIOPS_CLUSTER_BOOTSTRAP_ENABLED=true`，重启后端一次。
-4. 确认工作空间角色为 ADMIN 后关闭该开关。已有成员或已经引导完成的工作空间不会被重复覆盖。公开注册的账号不会自动加入工作空间或提权。
+在独立进程运行 `python scripts/run.py worker 名称`。可选名称为 investigation、alert、policy、memory、memory-index、training、resource 和 checkpoint-cleanup。调查和自动摘要需先配置模型。也可以按照部署说明直接运行完整 Python Compose。
 
 ## 5. 接入实际服务器
 
@@ -67,7 +49,7 @@ python -m aiops_agent
 
 ## 6. 可选模型与 RAG
 
-模型配置填入 `.env` 的 `AIOPS_LLM_BASE_URL`、`AIOPS_LLM_MODEL`、`AIOPS_LLM_API_KEY`，协议需兼容当前客户端。Java 与 FastAPI 的独立服务密钥分别设置为相同的 `AIOPS_AI_SERVICE_KEY`、`AIOPS_RAG_SERVICE_KEY`（每种使用独立的至少 32 字符随机值）。
+模型配置填入 `.env` 的 `AIOPS_LLM_BASE_URL`、`AIOPS_LLM_MODEL`、`AIOPS_LLM_API_KEY`，协议需兼容当前客户端。为内部服务配置 `AIOPS_AI_SERVICE_KEY`、`AIOPS_RAG_SERVICE_KEY`（每种使用独立的至少 32 字符随机值）。
 
 RAG 需要本地 SentenceTransformer 模型目录及固定版本标识：`AIOPS_EMBEDDING_PATH`、`AIOPS_EMBEDDING_VERSION`。仓库不分发权重，也不会在运行时自动下载。配置 Qdrant 密钥后执行：
 

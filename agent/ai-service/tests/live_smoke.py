@@ -123,7 +123,7 @@ async def verify(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--backend-url", default=os.getenv("AIOPS_BACKEND_URL", "http://localhost:8080"))
+    parser.add_argument("--backend-url", default=os.getenv("AIOPS_BACKEND_URL", "http://localhost:8000"))
     parser.add_argument("--ai-url", default="http://localhost:8000")
     parser.add_argument("--enroll-local", action="store_true", help="Enroll this physical host and write one actual sample")
     asyncio.run(verify(parser.parse_args()))

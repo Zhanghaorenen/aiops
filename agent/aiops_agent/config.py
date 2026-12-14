@@ -25,7 +25,7 @@ class AgentConfig:
 
     @classmethod
     def from_env(cls) -> AgentConfig:
-        backend_url = os.getenv("AIOPS_BACKEND_URL", "http://localhost:8080").strip().rstrip("/")
+        backend_url = os.getenv("AIOPS_BACKEND_URL", "http://localhost:8000").strip().rstrip("/")
         parsed_url = urlsplit(backend_url)
         if parsed_url.scheme not in {"http", "https"} or not parsed_url.netloc:
             raise ConfigurationError("AIOPS_BACKEND_URL must be an HTTP or HTTPS URL")

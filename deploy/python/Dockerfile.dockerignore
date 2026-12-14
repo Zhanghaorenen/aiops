@@ -1,0 +1,10 @@
+**
+!agent/ai-service/app/**
+!agent/ai-service/alembic/**
+!agent/ai-service/alembic.ini
+!agent/ai-service/requirements*.txt
+!src/main/resources/db/migration/*.sql
+**/__pycache__/**
+**/.env*
+**/*.pem
+**/*.key

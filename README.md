@@ -8,8 +8,8 @@
 
 [![CI](https://github.com/Zhanghaorenen/aiops/actions/workflows/ci.yml/badge.svg)](https://github.com/Zhanghaorenen/aiops/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-![Java](https://img.shields.io/badge/Java-17-orange)
-![Python](https://img.shields.io/badge/Python-3.10%2B-blue)
+![FastAPI](https://img.shields.io/badge/Backend-FastAPI-009688)
+![Python](https://img.shields.io/badge/Python-3.12%2B-blue)
 ![LangGraph](https://img.shields.io/badge/Agent-LangGraph-176B55)
 ![Vue](https://img.shields.io/badge/Frontend-Vue%203-42b883)
 
@@ -39,24 +39,27 @@
 flowchart LR
     U[用户] --> UI[Vue 3 控制台]
     H[GPU 服务器] --> C[Python 采集 Agent]
-    C -->|Agent Credential| J[Spring Boot 业务服务]
-    UI -->|JWT / REST| J
-    UI -->|JWT / SSE| AI[FastAPI AI 服务]
-    AI --> G[LangGraph 执行引擎]
-    G -->|Tool Calling / 用户身份| J
+    C -->|Agent Credential| API[FastAPI]
+    UI -->|JWT / REST / SSE| API
+    API --> P[平台服务与 RBAC]
+    API --> G[LangGraph Main Graph]
+    G --> Chat[Chat 子图]
+    G --> Incident[Incident 子图]
+    Chat --> Tools[授权工具]
+    Incident --> Tools
+    Tools -->|进程内调用| P
     G --> LLM[OpenAI 兼容模型]
-    G --> R[混合 RAG / 私人记忆]
+    Tools --> R[混合 RAG / 私人记忆]
     R --> Q[(Qdrant)]
-    R -->|授权与版本复核| J
-    J --> DB[(MySQL)]
-    J --> Redis[(Redis)]
-    AI --> Redis
-    J --> W[数据库租约 Worker]
-    W -->|异步调查| AI
+    R -->|授权与版本复核| P
+    P --> DB[(MySQL)]
+    G -->|Checkpoint| DB
+    API --> Redis[(Redis)]
+    W[独立 Python Worker] -->|领取任务与续租| DB
+    W --> G
     MCP[MCP 客户端] --> MS[MCP Server]
-    MS -->|PlatformClient| J
-    AI -.-> T[OpenTelemetry / Langfuse]
-    J -.-> T
+    MS --> P
+    API -.-> T[OpenTelemetry / Langfuse]
 ```
 
 | 层级 | 技术栈与职责 |
@@ -64,8 +67,8 @@ flowchart LR
 | Web 控制台 | Vue 3、TypeScript、Ant Design Vue、SSE |
 | AI 应用层 | Python、FastAPI、LangChain、LangGraph、Pydantic、asyncio |
 | 检索与模型 | OpenAI 兼容 API、Sentence Transformers、Qdrant、BM25、RRF、CrossEncoder |
-| 业务服务 | Java 17、Spring Boot、Spring Security、MyBatis-Plus、JWT / RBAC |
-| 基础设施 | MySQL、Flyway、Redis、Docker Compose、OpenTelemetry、可选 Langfuse |
+| 业务服务 | FastAPI、SQLAlchemy Async、asyncmy、JWT / RBAC |
+| 基础设施 | MySQL、Alembic、Redis、Docker Compose、OpenTelemetry、可选 Langfuse |
 | 采集层 | psutil、NVML、Linux procfs、可选训练 SDK；受管节点无需部署大模型 |
 
 ## 核心技术设计
@@ -95,7 +98,7 @@ flowchart TD
 - **工具隔离：** Monitoring、Workload、Knowledge 分别拥有专业工具白名单，共享经认证的 PlatformClient。
 - **执行预算：** 单专业 Agent 最多三轮、四次工具调用；共享预算最多十二次，使用 asyncio.Lock 控制并发计数，并对重复调用去重。
 - **证据约束：** 区分 observation / hypothesis / recommendation，校验来源、采样时间、引用与冲突证据；证据不足的结论降级为未验证假设。
-- **交互与安全：** SSE 展示规划、专业 Agent、工具执行与综合状态；Java 后端重新验证权限，不信任模型声明的角色。
+- **交互与安全：** SSE 展示规划、专业 Agent、工具执行与综合状态；平台服务重新验证权限，不信任模型声明的角色。
 
 源码：[Multi-Agent](agent/ai-service/app/agents/multi_agent/) · [GraphAgent](agent/ai-service/app/agents/graph_agent.py) · [Chat API](agent/ai-service/app/api/chat.py) · [设计说明](docs/multi-agent-architecture.md)
 
@@ -121,7 +124,7 @@ flowchart LR
 - 真实 MySQL 并发测试发现任务领取 UPDATE 死锁，采用 READ COMMITTED 与单行 `FOR UPDATE SKIP LOCKED` 改造，并通过租约校验阻止失效 Worker 写回。
 - 报告保留采样事实、候选解释、反对证据、信息缺口及建议，不直接将模型推测认定为故障根因。
 
-源码：[IncidentGraph](agent/ai-service/app/agents/incident_graph.py) · [Checkpointer](agent/ai-service/app/agents/checkpoint.py) · [InvestigationTaskService](src/main/java/com/aiops/backend/service/InvestigationTaskService.java) · [调查设计](docs/investigation.md)
+源码：[IncidentGraph](agent/ai-service/app/agents/incident_graph.py) · [Main Graph](agent/ai-service/app/agents/main_graph.py) · [MySQL Saver](agent/ai-service/app/platform/saver.py) · [调查 Worker](agent/ai-service/app/workers/investigation.py) · [调查设计](docs/investigation.md)
 
 ### 03 · 混合 RAG 与跨会话长期记忆
 
@@ -155,7 +158,7 @@ flowchart LR
 - 运行中任务已反映在实际可用资源中，避免再次扣除其估计峰值；远期预约在启动前重新检查。
 - 通过 PID + 启动时间 + Linux 用户关联训练进程，避免 PID 复用误关联；退出码缺失时记录未知结果，而非判定成功。
 
-源码：[TrainingJobService](src/main/java/com/aiops/backend/service/TrainingJobService.java) · [ProcessCollector](agent/aiops_agent/collectors/process.py) · [训练资源设计](docs/training.md)
+源码：[训练准入](agent/ai-service/app/platform/training.py) · [ProcessCollector](agent/aiops_agent/collectors/process.py) · [训练资源设计](docs/training.md)
 
 ### 05 · Redis、可观测性与 MCP 工程基础设施
 
@@ -164,7 +167,7 @@ flowchart LR
 | 高频监控读取 | Redis 短 TTL 快照缓存，采样事务提交后切换缓存代次；异常时回查 MySQL |
 | 模型调用限流 | Redis Lua 用户级滑动窗口，普通与 SSE 对话共享额度；Redis 故障时拒绝请求，避免绕过限流 |
 | 实时通知 | MySQL 持久化 + AFTER_COMMIT + Redis Pub/Sub + SSE；重连补查，保留轮询兜底 |
-| 跨服务调试 | OpenTelemetry Trace 关联 Java、FastAPI、工具、模型、Token、延迟及调查恢复；支持可选 Langfuse 导出 |
+| 跨服务调试 | OpenTelemetry Trace 关联 Python Worker、FastAPI、工具、模型、Token、延迟及调查恢复；支持可选 Langfuse 导出 |
 | 外部工具复用 | MCP STDIO / Streamable HTTP 暴露六个授权只读工具，复用 PlatformClient 与业务权限校验 |
 | 安全与身份 | JWT / RBAC、独立 Agent Credential、服务密钥、任务租约及追踪脱敏 |
 
@@ -208,15 +211,14 @@ npm run dev
 
 打开终端显示的地址，在登录页选择「演示环境」。
 
-完整部署需要 JDK 17+、Node.js 22.12+、Python 3.10+、MySQL 8；Redis、Qdrant、Embedding 与模型按功能配置。从根目录参考 [.env.example](.env.example)，按照 [快速开始](docs/quickstart.md) 完成依赖安装、数据库与管理员初始化，再在三个终端分别启动：
+主线使用一个 FastAPI 后端，业务 API、AI 对话、SSE 和采集上报共用 8000 端口。准备 Python 3.12、Node.js 22.12+ 和 MySQL 8。按[快速开始](docs/quickstart.md)配置私有环境变量及数据库后，在两个终端分别运行以下命令。
 
 ```bash
 python scripts/run.py backend
-python scripts/run.py ai
 python scripts/run.py frontend
 ```
 
-受管服务器采集 Agent 独立部署。Multi-Agent 默认关闭；混合检索、Checkpoint、MCP 等增强能力需按 [工程化配置](docs/engineering-upgrade/README.md) 显式启用。仓库不包含默认管理员密码、真实服务器凭据或模型密钥。
+独立 Worker 使用 `python scripts/run.py worker investigation` 等命令启动。完整服务见 [Python 部署](docs/migration/python-deployment.md) 和 [Compose 配置](compose.python.yaml)。受管服务器采集 Agent 独立部署。原有数据库接入前须校验版本及结构，禁止重建。真实环境验收范围见[迁移报告](docs/migration/final-migration-report.md)。
 
 ## 代码结构
 
@@ -229,10 +231,11 @@ aiops/
 │       ├── tools/             # 监控、训练与知识检索工具
 │       ├── rag/               # 文档处理、混合检索与索引
 │       ├── memory/            # 摘要提取、索引与记忆召回
+│       ├── platform/          # MySQL、鉴权、监控、训练、告警、会话
+│       ├── workers/           # 独立后台进程
 │       └── mcp_server/        # MCP 工具服务与授权
-├── src/main/java/             # Spring Boot 业务、权限与调查
-├── src/main/resources/        # 配置与 Flyway 迁移
-├── src/test/                  # Java 回归与并发测试
+├── src/main/resources/        # 供 Alembic 基线复用的历史 SQL
+├── deploy/python/             # API、Worker 和 Web 镜像
 ├── frontend/                  # Vue 3 控制台
 ├── evaluation/                # Agent 评测数据集、指标及运行器
 ├── tests/                     # 工程集成验证

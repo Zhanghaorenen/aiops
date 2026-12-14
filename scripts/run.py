@@ -20,7 +20,7 @@ def load_env(path):
             continue
         key, separator, value = line.partition("=")
         key, value = key.strip(), value.strip()
-        if not separator or not re.fullmatch(r"(?:AIOPS|VITE)_[A-Z0-9_]+", key):
+        if not separator or not re.fullmatch(r"(?:AIOPS|VITE|OTEL|LANGFUSE)_[A-Z0-9_]+", key):
             raise ValueError(f".env 第 {number} 行格式或变量名无效")
         if value.startswith(("\"", "'")):
             if len(value) < 2 or value[-1] != value[0]:
@@ -30,27 +30,49 @@ def load_env(path):
     return values
 
 
+WORKERS = ("investigation", "alert", "policy", "memory", "memory-index",
+           "training", "resource", "checkpoint-cleanup")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("service", choices=["backend", "ai", "frontend"])
+    parser.add_argument("service", choices=["backend", "ai", "frontend", "worker", "migrate", "bootstrap"])
+    parser.add_argument("target", nargs="?", help="Worker 名称或已注册的管理员用户名")
+    parser.add_argument("--port", type=int, default=8000, help="本地 FastAPI 监听端口")
     args = parser.parse_args()
+    if not 1 <= args.port <= 65535:
+        parser.error("端口必须在 1 到 65535 之间")
+    if args.service == "worker" and args.target not in WORKERS:
+        parser.error("请选择 Worker " + ", ".join(WORKERS))
+    if args.service == "bootstrap" and not args.target:
+        parser.error("请提供已注册的用户名")
+    if args.service not in ("worker", "bootstrap") and args.target:
+        parser.error("该命令不需要额外参数")
     try:
-        env = {**load_env(ROOT / ".env"), **os.environ}
+        values = load_env(ROOT / ".env")
     except ValueError as error:
         parser.error(str(error))
-    cwd = ROOT
-    if args.service == "backend":
-        missing = [k for k in ["AIOPS_DB_PASSWORD", "AIOPS_JWT_SECRET"] if not env.get(k)]
+    env = {**values, **os.environ}
+    cwd = ROOT / "agent/ai-service"
+    if args.service != "frontend":
+        required = ["AIOPS_DATABASE_URL"]
+        if args.service in ("backend", "ai"):
+            required.append("AIOPS_JWT_SECRET")
+        missing = [key for key in required if not env.get(key)]
         if missing:
             parser.error("请在 .env 或终端设置 " + ", ".join(missing))
-        wrapper = ROOT / ("mvnw.cmd" if os.name == "nt" else "mvnw")
-        command = [str(wrapper), "spring-boot:run", "-Dspring-boot.run.profiles=cluster,operations"]
-        if os.name != "nt":
-            command = ["sh", *command]
-    elif args.service == "ai":
-        command = [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000"]
-        cwd = ROOT / "agent/ai-service"
+        python = [sys.executable, "-m"]
+        if args.service == "worker":
+            command = [*python, "app.workers.runner", args.target]
+        elif args.service == "migrate":
+            command = [*python, "alembic", "upgrade", "head"]
+        elif args.service == "bootstrap":
+            command = [*python, "app.platform.security", args.target]
+        else:
+            command = [*python, "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(args.port)]
     else:
+        env = {**{k: v for k, v in values.items() if k.startswith("VITE_") or k in
+                 ("AIOPS_PROXY_TARGET", "AIOPS_AI_PROXY_TARGET")}, **os.environ}
         npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
         if not npm:
             parser.error("未找到 npm，请先安装 Node.js")
@@ -64,7 +86,7 @@ def main():
     except KeyboardInterrupt:
         return 130
     except OSError:
-        parser.error("开发命令无法启动，请检查 JDK、Node.js 或虚拟环境")
+        parser.error("开发命令无法启动，请检查 Node.js 或虚拟环境")
 
 
 if __name__ == "__main__":

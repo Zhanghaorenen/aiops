@@ -99,7 +99,7 @@ class Settings:
             redis_timeout=float(os.getenv('AIOPS_REDIS_TIMEOUT_SECONDS', '0.5')),
             redis_key_prefix=os.getenv('AIOPS_REDIS_KEY_PREFIX', 'aiops:'),
             chat_rate_per_minute=int(os.getenv('AIOPS_CHAT_RATE_PER_MINUTE', '20')),
-            backend_url=http_url(os.getenv("AIOPS_BACKEND_URL", "http://127.0.0.1:8080").strip(), "AIOPS_BACKEND_URL"),
+            backend_url=http_url(os.getenv("AIOPS_BACKEND_URL", "http://127.0.0.1:8000").strip(), "AIOPS_BACKEND_URL"),
             llm_base_url=http_url(llm_url, "AIOPS_LLM_BASE_URL") if llm_url else "",
             llm_model=os.getenv("AIOPS_LLM_MODEL", "").strip(),
             ai_service_key=os.getenv("AIOPS_AI_SERVICE_KEY", ""),

@@ -1,8 +1,6 @@
 param(
-    [string]$DatabasePassword = $env:AIOPS_DB_PASSWORD,
-    [int]$BackendPort = 8080,
+    [int]$BackendPort = 8000,
     [int]$FrontendPort = 5173,
-    [int]$AiPort = 8000,
     [string]$PythonExe = ''
 )
 
@@ -31,46 +29,31 @@ if (-not $PythonExe) {
     if (Test-Path -LiteralPath $candidate) { $PythonExe = $candidate }
     else { $PythonExe = (Get-Command python.exe).Source }
 }
-& $PythonExe -c 'import fastapi, httpx, openai, uvicorn'
-if ($LASTEXITCODE -ne 0) { throw 'Install AI dependencies: python -m pip install -r agent/ai-service/requirements.txt' }
-if (-not $DatabasePassword) {
-    $securePassword = Read-Host 'MySQL password' -AsSecureString
-    $DatabasePassword = [System.Net.NetworkCredential]::new('', $securePassword).Password
-}
+& $PythonExe -c 'import fastapi, httpx, openai, uvicorn, sqlalchemy, asyncmy, alembic, jwt'
+if ($LASTEXITCODE -ne 0) { throw 'Install backend dependencies using agent/ai-service/requirements-platform.txt' }
 $backendPort = Find-FreePort $BackendPort
 $frontendPort = Find-FreePort $FrontendPort
-$aiPort = Find-FreePort $AiPort
-$env:AIOPS_DB_PASSWORD = $DatabasePassword
-if (-not $env:AIOPS_DB_USERNAME) { $env:AIOPS_DB_USERNAME = 'root' }
-if (-not $env:AIOPS_JWT_SECRET) {
-    $secretBytes = New-Object byte[] 32
-    $generator = [System.Security.Cryptography.RandomNumberGenerator]::Create()
-    try { $generator.GetBytes($secretBytes) } finally { $generator.Dispose() }
-    $env:AIOPS_JWT_SECRET = [Convert]::ToBase64String($secretBytes)
-}
 $env:AIOPS_WEB_ALLOWED_ORIGIN = "http://localhost:$frontendPort"
-$env:AIOPS_PROXY_TARGET = "http://localhost:$backendPort"
+$env:AIOPS_PROXY_TARGET = "http://127.0.0.1:$backendPort"
 $env:AIOPS_BACKEND_URL = "http://127.0.0.1:$backendPort"
-$env:AIOPS_AI_PROXY_TARGET = "http://127.0.0.1:$aiPort"
-$env:VITE_AGENT_BACKEND_URL = "http://localhost:$backendPort"
+$env:AIOPS_AI_PROXY_TARGET = "http://127.0.0.1:$backendPort"
+$env:VITE_AGENT_BACKEND_URL = "http://127.0.0.1:$backendPort"
 $env:VITE_API_BASE_URL = ''
 $env:VITE_AI_BASE_URL = ''
 $logRoot = Join-Path $PSScriptRoot 'data/local-run'
 [void](New-Item -ItemType Directory -Force -Path $logRoot)
-$backendProcess = Start-Process -FilePath 'cmd.exe' -ArgumentList "/d /c mvnw.cmd spring-boot:run -Dspring-boot.run.arguments=--server.port=$backendPort" -WorkingDirectory $PSScriptRoot -WindowStyle Hidden -RedirectStandardOutput "$logRoot/backend-$backendPort.log" -RedirectStandardError "$logRoot/backend-$backendPort-error.log" -PassThru
-$aiProcess = Start-Process -FilePath $PythonExe -ArgumentList '-m','uvicorn','app.main:app','--host','127.0.0.1','--port',"$aiPort" -WorkingDirectory "$PSScriptRoot/agent/ai-service" -WindowStyle Hidden -RedirectStandardOutput "$logRoot/ai-$aiPort.log" -RedirectStandardError "$logRoot/ai-$aiPort-error.log" -PassThru
+$backendProcess = Start-Process -FilePath $PythonExe -ArgumentList 'scripts/run.py','backend','--port',"$backendPort" -WorkingDirectory $PSScriptRoot -WindowStyle Hidden -RedirectStandardOutput "$logRoot/backend-$backendPort.log" -RedirectStandardError "$logRoot/backend-$backendPort-error.log" -PassThru
 $nodePath = (Get-Command node.exe).Source
-$frontendProcess = Start-Process -FilePath $nodePath -ArgumentList 'node_modules/vite/bin/vite.js','--host','0.0.0.0','--port',"$frontendPort",'--strictPort' -WorkingDirectory "$PSScriptRoot/frontend" -WindowStyle Hidden -RedirectStandardOutput "$logRoot/frontend-$frontendPort.log" -RedirectStandardError "$logRoot/frontend-$frontendPort-error.log" -PassThru
+$frontendProcess = Start-Process -FilePath $nodePath -ArgumentList 'node_modules/vite/bin/vite.js','--host','127.0.0.1','--port',"$frontendPort",'--strictPort' -WorkingDirectory "$PSScriptRoot/frontend" -WindowStyle Hidden -RedirectStandardOutput "$logRoot/frontend-$frontendPort.log" -RedirectStandardError "$logRoot/frontend-$frontendPort-error.log" -PassThru
 Write-Host "Console: http://localhost:$frontendPort"
-Write-Host "Backend: http://localhost:$backendPort"
-Write-Host "AI Service: http://127.0.0.1:$aiPort"
-Write-Host "Started backend launcher PID $($backendProcess.Id), AI PID $($aiProcess.Id), frontend PID $($frontendProcess.Id)."
+Write-Host "Backend: http://127.0.0.1:$backendPort"
+Write-Host "Started backend launcher PID $($backendProcess.Id), frontend PID $($frontendProcess.Id)."
 Write-Host "Startup logs: $logRoot"
 Write-Host 'AI chat needs AIOPS_LLM_BASE_URL, AIOPS_LLM_MODEL and AIOPS_LLM_API_KEY; health remains available without them.'
 Write-Host 'Use the demo environment on the login page to explore without signing in.'
 $healthChecks = @(
     @{ Name = 'Backend'; Url = "http://127.0.0.1:$backendPort/api/health"; Ready = $false },
-    @{ Name = 'AI'; Url = "http://127.0.0.1:$aiPort/api/ai/health"; Ready = $false },
+    @{ Name = 'AI'; Url = "http://127.0.0.1:$backendPort/api/ai/health"; Ready = $false },
     @{ Name = 'Frontend'; Url = "http://127.0.0.1:$frontendPort/"; Ready = $false }
 )
 $deadline = [DateTime]::UtcNow.AddSeconds(35)

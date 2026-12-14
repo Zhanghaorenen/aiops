@@ -1,4 +1,4 @@
-"""Read-only adapter to existing Spring Boot user APIs, scoped to one user JWT."""
+"""Read-only adapter to remote AIOps user APIs, scoped to one user JWT."""
 
 import httpx
 from datetime import datetime, timezone, timedelta

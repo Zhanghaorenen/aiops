@@ -27,7 +27,8 @@ class MultiAgentSupervisor:
 
     async def plan(self,state):
         emit("planning")
-        self.budget=Budget(self.timeout)
+        if not getattr(self,"durable_budget",False):
+            self.budget=Budget(self.timeout)
         try:
             plan=await asyncio.wait_for(router.plan(self.llm,state["question"],state["history"]),self.budget.remaining())
         except (ValueError,TypeError):
@@ -60,8 +61,7 @@ class MultiAgentSupervisor:
         emit("token",text=state["plan"].clarification)
         return {"final_answer":state["plan"].clarification,"status":"clarification"}
 
-    async def execute_agents(self,state):
-        classes={"monitoring":MonitoringAgent,"workload":WorkloadAgent,"knowledge":KnowledgeAgent}
+    async def agent_context(self,state):
         context={"question":state["question"],"history":state["history"][-10:]}
         if self.memory_recall:
             try:
@@ -70,21 +70,28 @@ class MultiAgentSupervisor:
                 if exc.response.status_code in (401,403): raise
             except Exception:
                 pass
-        async def execute(task,ctx):
-            emit("agent_start", agent=task.agent, task_id=task.task_id)
-            try:
-                from ...telemetry import span
-                with span(task.agent+'_agent','agent'):
-                    result = await classes[task.agent](self.llm,self.tools,self.budget).run(task,ctx)
-            except httpx.HTTPStatusError as exc:
-                if exc.response.status_code in (401,403): raise
-                result = AgentResult(agent=task.agent,status="failed",summary="依赖不可用",error_code="DEPENDENCY")
-            except Exception as exc:
-                result = AgentResult(agent=task.agent,status="failed",summary="专业Agent未完成",
-                    error_code=type(exc).__name__,limitations=["专业Agent执行失败"])
-            emit("agent_result", agent=task.agent, status=result.status, tool_calls=result.tool_calls,
-                 elapsed_ms=result.elapsed_ms)
-            return result
+        return context
+
+    async def execute_one(self,task,ctx):
+        classes={"monitoring":MonitoringAgent,"workload":WorkloadAgent,"knowledge":KnowledgeAgent}
+        emit("agent_start", agent=task.agent, task_id=task.task_id)
+        try:
+            from ...telemetry import span
+            with span(task.agent+'_agent','agent'):
+                result = await classes[task.agent](self.llm,self.tools,self.budget).run(task,ctx)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code in (401,403): raise
+            result = AgentResult(agent=task.agent,status="failed",summary="依赖不可用",error_code="DEPENDENCY")
+        except Exception as exc:
+            result = AgentResult(agent=task.agent,status="failed",summary="专业Agent未完成",
+                error_code=type(exc).__name__,limitations=["专业Agent执行失败"])
+        emit("agent_result", agent=task.agent, status=result.status, tool_calls=result.tool_calls,
+             elapsed_ms=result.elapsed_ms)
+        return result
+
+    async def execute_agents(self,state):
+        context=await self.agent_context(state)
+        execute=self.execute_one
         tasks=state["plan"].tasks
         results={}
         if state["plan"].execution_mode=="parallel":

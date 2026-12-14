@@ -3,23 +3,23 @@
 ## 服务边界
 
 - Vue 3 + TypeScript + Ant Design Vue：资产、仪表盘、训练协同、告警、知识库及 SSE 对话。
-- Spring Boot + Spring Security + MyBatis-Plus：用户、工作空间、Agent 身份、物理采样、资源承诺、告警与调查任务。
+- FastAPI + SQLAlchemy Async：用户、工作空间、Agent 身份、物理采样、资源承诺、告警与调查任务。
 - FastAPI + LangChain + LangGraph：模型协议适配、有限工具循环、流式事件、知识检索与只读诊断。
 - Python Agent：psutil / NVML / Linux 原生接口采样，通过独立凭据定时上报；服务器不部署大模型。
-- MySQL 是业务与监控存储，Flyway 负责 V1–V13 演进；Qdrant 只存知识向量，不作为第二套监控库。
+- MySQL 是业务与监控存储，Alembic 从 v22 基线管理后续演进；Qdrant 只存知识向量，不作为第二套监控库。
 
 ```mermaid
 sequenceDiagram
     participant A as 采集 Agent
-    participant J as Java API
+    participant J as FastAPI 平台服务
     participant D as MySQL
     participant W as Vue
-    participant F as FastAPI / LangGraph
+    participant F as 进程内 LangGraph
     A->>J: Agent Credential + 定时采样
     J->>D: 校验白名单并追加历史
     W->>J: 用户 JWT + 指标查询
     W->>F: 用户 JWT + 问题
-    F->>J: 同一用户 JWT + 只读工具查询
+    F->>J: LocalPlatform 复核用户身份并查询
     J->>D: 按当前成员角色授权并读取
     J-->>F: 采样事实与时间
     F-->>W: SSE 文本 / 工具状态 / 引用
@@ -41,7 +41,7 @@ PID 会复用，关联还要求启动时间、Linux 用户与 GPU 一致。管�
 
 ## AI 与知识库
 
-模型获得注册的监控工具，以及一个仅管理员可用的资源保护检查请求工具；后者不接受PID或命令，只请求本地规则检查。每次工具调用带用户 JWT 返回 Java 重新授权，不信任模型自己声明的角色。工具循环及结果大小受限，历史对话和检索内容作为不可信数据处理。自动终止只在采集端本地开关、业务UID与持续内存压力规则全部满足时生效，详见[资源保护](resource-guard.md)。
+模型获得注册的监控工具，以及一个仅管理员可用的资源保护检查请求工具；后者不接受PID或命令，只请求本地规则检查。工具通过本地服务按已认证用户重新授权，不信任模型自己声明的角色。工具循环及结果大小受限，历史对话和检索内容作为不可信数据处理。自动终止只在采集端本地开关、业务UID与持续内存压力规则全部满足时生效，详见[资源保护](resource-guard.md)。
 
 知识库原文件、解析状态与向量索引分开管理；Qdrant 查询带知识库、文档及版本范围约束。回答引用只来自实际检索结果。模型权重、API Key 与知识原文不提交到仓库。
 

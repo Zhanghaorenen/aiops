@@ -30,6 +30,9 @@ class ToolResult(BaseModel):
 
 
 def create(remote=False, platform_factory=PlatformClient):
+    if os.getenv("AIOPS_DATABASE_URL") and platform_factory is PlatformClient:
+        from ..platform.local import LocalPlatform
+        platform_factory=LocalPlatform
     options = {}
     if remote:
         issuer, resource, jwks = map(
@@ -73,7 +76,7 @@ def create(remote=False, platform_factory=PlatformClient):
             try:
                 token, expected = credentials(remote)
                 client = platform_factory(
-                    os.getenv("AIOPS_BACKEND_URL", "http://127.0.0.1:8080"), token
+                    os.getenv("AIOPS_BACKEND_URL", "http://127.0.0.1:8000"), token
                 )
                 me = await client.get_current_user()
                 user_id = me["id"]
